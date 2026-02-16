@@ -17,34 +17,32 @@ Use this skill whenever you're editing Lean 4 proofs or debugging Lean builds. I
 
 **Never change statements or add axioms without explicit permission.** Theorem/lemma statements, type signatures, and docstrings are off-limits unless the user requests changes. Inline comments may be adjusted; docstrings may not (they're part of the API). Custom axioms require explicit approval—if a proof seems to need one, stop and discuss.
 
-## Commands
+## Codex Modes
 
-| Command | Purpose |
-|---------|---------|
-| `/lean4:prove` | Guided cycle-by-cycle theorem proving |
-| `/lean4:autoprove` | Autonomous multi-cycle proving with stop rules |
-| `/lean4:checkpoint` | Verified save point (build + axiom check + commit) |
-| `/lean4:review` | Quality audit (`--mode=batch` or `--mode=stuck`) |
-| `/lean4:golf` | Optimize proofs for brevity |
-| `/lean4:doctor` | Plugin troubleshooting and migration help |
+| Mode | Purpose |
+|------|---------|
+| `guided_prove` | Interactive cycle-by-cycle theorem proving |
+| `autoprove` | Autonomous multi-cycle proving with stop rules |
+| `review` | Read-only quality audit (batch or stuck triage) |
+| `golf` | Optimize proofs for brevity |
+| `checkpoint` | Verified save point (build + axiom check + commit) |
+| `doctor` | Environment and tooling diagnostics |
 
-## Typical Workflow
+## Typical Workflow (Codex)
 
 ```
-/lean4:prove               Guided cycle-by-cycle proving (asks before each cycle)
-/lean4:autoprove           Autonomous multi-cycle proving (runs with stop rules)
-        ↓
-/lean4:golf                Optimize proofs (optional, prompted at end)
-        ↓
-/lean4:checkpoint          Create verified save point
+guided_prove               Guided cycle-by-cycle proving (asks before each cycle)
+autoprove                  Autonomous multi-cycle proving (runs with stop rules)
+golf                       Optimize proofs (optional)
+checkpoint                 Create verified save point
 ```
 
 **Notes:**
-- `/lean4:prove` asks before each cycle; `/lean4:autoprove` loops autonomously with hard stop conditions
-- Both trigger `/lean4:review` at configured intervals (`--review-every`)
+- `guided_prove` asks before each cycle; `autoprove` loops autonomously with hard stop conditions
+- Both can run `review` at configured intervals (`--review-every`)
 - When reviews run (via `--review-every`), they act as gates: review → replan → approval → continue
 - Review supports `--mode=batch` (default) or `--mode=stuck` (triage)
-- If you hit environment issues, run `/lean4:doctor` to diagnose
+- If you hit environment issues, run `doctor` checks (toolchain, scripts, Lean project root)
 
 ## LSP Tools (Preferred)
 
@@ -70,31 +68,30 @@ lean_multi_attempt(file, line, snippets=[...])  # Test multiple tactics
 | `find_golfable.py` | Detect optimization patterns | JSON |
 | `find_usages.sh` | Find declaration usages | text |
 
-**Usage:** Invoked by commands automatically. See [references/](references/) for details.
+**Usage:** Invoke from Codex directly. See [references/](references/) for details.
 
 **Invocation contract:** Never run bare script names. Always use:
-- Python: `${LEAN4_PYTHON_BIN:-python3} "$LEAN4_SCRIPTS/script.py" ...`
-- Shell: `bash "$LEAN4_SCRIPTS/script.sh" ...`
-- Report-only calls: add `--report-only` to `sorry_analyzer.py`, `check_axioms_inline.sh`, `unused_declarations.sh` — suppresses exit 1 on findings; real errors still exit 1. Do not use in gate commands like `/lean4:checkpoint`.
+- Python (preferred): `${LEAN4_PYTHON_BIN:-python3} "$LEAN4_SCRIPTS/script.py" ...`
+- Shell (preferred): `bash "$LEAN4_SCRIPTS/script.sh" ...`
+- Local fallback inside this skill: `${LEAN4_PYTHON_BIN:-python3} "$HOME/.codex/skills/lean4/scripts/script.py" ...` or `bash "$HOME/.codex/skills/lean4/scripts/script.sh" ...`
+- Report-only calls: add `--report-only` to `sorry_analyzer.py`, `check_axioms_inline.sh`, `unused_declarations.sh` — suppresses exit 1 on findings; real errors still exit 1. Do not use in gate commands like `checkpoint`.
 
-If `$LEAN4_SCRIPTS` is unset or missing, run `/lean4:doctor` and stay LSP-only until resolved.
+If `$LEAN4_SCRIPTS` is unset or missing, use the local fallback scripts and stay LSP-first.
 
 ## Automation
 
-`/lean4:prove` and `/lean4:autoprove` handle most tasks:
-- **prove** — guided, asks before each cycle. Ideal for interactive sessions.
+`guided_prove` and `autoprove` handle most tasks:
+- **guided_prove** — guided, asks before each cycle. Ideal for interactive sessions.
 - **autoprove** — autonomous, loops with hard stop rules. Ideal for unattended runs.
 
 Both share the same cycle engine (plan → work → checkpoint → review → replan → continue/stop) and follow the [LSP-first protocol](references/cycle-engine.md#lsp-first-protocol): LSP tools are normative for discovery and search; script fallback only when LSP is unavailable or exhausted. Compiler-guided repair is escalation-only — not the first response to build errors. For complex proofs, they may delegate to internal workflows for deep sorry-filling (with snapshot, rollback, and scope budgets), proof repair, or axiom elimination. You don't invoke these directly.
 
-## Skill-Only Behavior
+## Skill Behavior
 
-When editing `.lean` files without invoking a command, the skill runs **one bounded pass**:
+When editing `.lean` files, run **one bounded pass by default**:
 - Attempt to fix the immediate issue (build error, single sorry)
 - No looping, no deep escalation, no multi-cycle behavior
-- End with suggestions:
-  > Use `/lean4:prove` for guided cycle-by-cycle help.
-  > Use `/lean4:autoprove` for autonomous cycles with stop safeguards.
+- Offer explicit next step choices: `guided_prove` or `autoprove`.
 
 ## Common Fixes
 
@@ -122,13 +119,15 @@ Note: `exact?`/`apply?` query mathlib (slow). `grind` and `aesop` are powerful b
 
 ## Troubleshooting
 
-If LSP tools aren't responding, scripts provide fallback for all operations. If environment variables (`LEAN4_SCRIPTS`, `LEAN4_REFS`) are missing, run `/lean4:doctor` to diagnose.
+If LSP tools aren't responding, scripts provide fallback for all operations. If environment variables (`LEAN4_SCRIPTS`, `LEAN4_REFS`) are missing, use local fallback paths and validate toolchain manually.
 
 **Script environment check:**
 ```bash
 echo "$LEAN4_SCRIPTS"
 ls -l "$LEAN4_SCRIPTS/sorry_analyzer.py"
 ${LEAN4_PYTHON_BIN:-python3} "$LEAN4_SCRIPTS/sorry_analyzer.py" . --format=summary --report-only
+ls -l "$HOME/.codex/skills/lean4/scripts/sorry_analyzer.py"
+${LEAN4_PYTHON_BIN:-python3} "$HOME/.codex/skills/lean4/scripts/sorry_analyzer.py" . --format=summary --report-only
 ```
 
 ## Quality Gate
